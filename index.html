@@ -1553,6 +1553,10 @@ html[data-thema="dunkel"] .ak-karte { color: #CFE6E4; }
         <div><label for="gebuehr" id="gebuehrLabel">Automatengebühr (₱)</label><input type="number" id="gebuehr" inputmode="decimal" step="0.01" min="0" placeholder="0"></div>
         <div class="verteil-info" id="gebuehrInfo"></div>
       </div>
+      <div class="zeile" id="rueckZeile" hidden>
+        <div><label for="erhalten">Erhalten (€)</label><input type="number" id="erhalten" inputmode="decimal" step="0.01" min="0.01" placeholder="0,00"></div>
+        <div class="verteil-info" id="rueckInfo"></div>
+      </div>
       <label for="ort">Ort</label>
       <input type="text" id="ort" list="orteListe" maxlength="40" placeholder="z. B. Coron" autocomplete="off">
       <div class="foto-zeile" id="fotoZeile">
@@ -1570,7 +1574,7 @@ html[data-thema="dunkel"] .ak-karte { color: #CFE6E4; }
       </div>
       <label for="kategorie">Kategorie</label>
       <select id="kategorie" required></select>
-      <label for="zahlung">Zahlungsmittel</label>
+      <label for="zahlung" id="zahlungLabel">Zahlungsmittel</label>
       <select id="zahlung" required></select>
       <div class="zeile" id="kursZeile">
         <div>
@@ -1588,8 +1592,8 @@ html[data-thema="dunkel"] .ak-karte { color: #CFE6E4; }
       <label for="beschreibung">Beschreibung</label>
       <div class="vorschlaege" id="vorschlaege" hidden></div>
       <textarea id="beschreibung" rows="1" placeholder="z. B. Abendessen am Strand"></textarea>
-      <label class="check"><input type="checkbox" id="geprueft"> Umrechnungskurs eingetragen</label>
-      <label class="check"><input type="checkbox" id="verteilen"> Über mehrere Tage verteilen</label>
+      <label class="check" id="geprueftLabel"><input type="checkbox" id="geprueft"> Umrechnungskurs eingetragen</label>
+      <label class="check" id="verteilenLabel"><input type="checkbox" id="verteilen"> Über mehrere Tage verteilen</label>
       <div class="zeile verteil-zeile" id="verteilZeile" hidden>
         <div><label for="datumBis">Bis</label><input type="date" id="datumBis"></div>
         <div class="verteil-info" id="verteilInfo"></div>
@@ -1926,6 +1930,8 @@ html[data-thema="dunkel"] .ak-karte { color: #CFE6E4; }
   'use strict';
 
   var ABHEBUNG = 'Bargeldabhebung'; // zählt nicht zur Statistik, nur Dokumentation
+  var RUECKTAUSCH = 'Rücktausch';     // Bargeld an der Wechselstube zurückgetauscht: verringert den Bestand, keine Ausgabe
+  var WECHSELVERLUST_KAT = 'Gebühren'; // der Verlust beim Rücktausch ist eine echte Ausgabe
   var STANDARD_KATEGORIEN = ['Essen & Trinken', 'Unterkunft', 'Transport', 'Aktivitäten', 'Einkaufen', 'Sonstiges'];
   var ZAHLUNGSMITTEL = ['Bar', 'KK Sabine', 'KK Tobi', 'ING']; // ING = Gemeinschaftskonto (in der Verrechnung neutral)
   var STANDARD_KURS = 70; // Rückfall für Einträge ohne Kurs, wird je Reise gesetzt
@@ -1945,7 +1951,7 @@ html[data-thema="dunkel"] .ak-karte { color: #CFE6E4; }
     (Array.isArray(liste) ? liste : []).forEach(function (k) {
       if (typeof k !== 'string') return;
       k = k.trim();
-      if (!k || k.length > 24 || k === ABHEBUNG) return;
+      if (!k || k.length > 24 || k === ABHEBUNG || k === RUECKTAUSCH) return;
       if (STANDARD_KATEGORIEN.indexOf(k) >= 0 || aus.indexOf(k) >= 0) return;
       aus.push(k);
     });
@@ -2014,7 +2020,7 @@ html[data-thema="dunkel"] .ak-karte { color: #CFE6E4; }
 
   // ---------- Kategorien ----------
   function statKategorien() { return STANDARD_KATEGORIEN.concat(einst.kategorien); }
-  function alleKategorien() { return statKategorien().concat([ABHEBUNG]); }
+  function alleKategorien() { return statKategorien().concat([ABHEBUNG, RUECKTAUSCH]); }
   // Kategorien aus importierten oder alten Einträgen automatisch aufnehmen
   function kategorienAbgleichen() {
     var geaendert = false;
@@ -2098,7 +2104,8 @@ html[data-thema="dunkel"] .ak-karte { color: #CFE6E4; }
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { el.classList.remove('sichtbar'); }, 2600);
   }
-  function istAbh(a) { return a.kategorie === ABHEBUNG; }
+  function istAbh(a) { return a.kategorie === ABHEBUNG || a.kategorie === RUECKTAUSCH; }
+  function istRueck(a) { return a.kategorie === RUECKTAUSCH; }
   // Kosten für die gesamte Reise (z. B. Flüge, Hunde): zählen zum Budget, aber nicht zum Tagesschnitt
   // Über mehrere Tage verteilte Ausgabe (Von = datum, Bis = bis)
   function istPauschal(a) { return !!(a.bis && a.bis > a.datum); }
@@ -2147,7 +2154,7 @@ html[data-thema="dunkel"] .ak-karte { color: #CFE6E4; }
     var lose = [], bars = [];
     liste.forEach(function (a, i) {
       if (a.kategorie === ABHEBUNG) lose.push({ a: a, i: i });
-      else if (a.zahlung === 'Bar') bars.push({ a: a, i: i });
+      else if (a.zahlung === 'Bar' && !a.verlustVon) bars.push({ a: a, i: i });
     });
     function vergleich(x, y) { return x.a.datum.localeCompare(y.a.datum) || x.i - y.i; }
     lose.sort(vergleich); bars.sort(vergleich);
@@ -2181,8 +2188,40 @@ html[data-thema="dunkel"] .ak-karte { color: #CFE6E4; }
   function berechneFifo() {
     var r = fifoBerechnen(ausgaben);
     fifoEuro = r.euro; fifoUeberhang = r.ueberhang;
+    wechselverlusteAbgleichen();
   }
-  function istBarAusgabe(a) { return a.kategorie !== ABHEBUNG && a.zahlung === 'Bar'; }
+  // Zu jedem Rücktausch gehört eine Ausgabe „Wechselverlust“: Wert des Bargelds (Kurs der Abhebungen) minus erhaltene Euro.
+  // Sie wird hier immer passend gehalten (anlegen, anpassen, entfernen).
+  function wechselverlusteAbgleichen() {
+    var rueck = {}, geaendert = false;
+    ausgaben.forEach(function (a) { if (istRueck(a)) rueck[a.id] = a; });
+    // verwaiste oder überflüssige Verlust-Einträge entfernen
+    for (var i = ausgaben.length - 1; i >= 0; i--) {
+      var v = ausgaben[i]; if (!v.verlustVon) continue;
+      var r = rueck[v.verlustVon], wert = r ? fifoEuro[r.id] : 0;
+      if (!r || !(wert - (r.erhalten || 0) > 0.005)) { ausgaben.splice(i, 1); einst.geloescht = einst.geloescht || {}; einst.geloescht[v.id] = Date.now(); geaendert = true; }
+    }
+    Object.keys(rueck).forEach(function (id) {
+      var r = rueck[id], wert = fifoEuro[id] || 0, verlust = Math.round((wert - (r.erhalten || 0)) * 100) / 100;
+      if (!(verlust > 0.005) || !(r.betrag > 0)) return;
+      var vid = id + '-wv', v = ausgaben.filter(function (x) { return x.id === vid; })[0];
+      var betrag = Math.round(r.betrag * verlust / wert * 100) / 100;
+      if (!v) {
+        v = { id: vid, verlustVon: id, kategorie: WECHSELVERLUST_KAT, zahlung: 'Bar', geprueft: true, beschreibung: 'Wechselverlust beim Rücktausch' };
+        var pos = ausgaben.indexOf(r); ausgaben.splice(pos + 1, 0, v);
+        if (einst.geloescht) delete einst.geloescht[vid];
+        geaendert = true;
+      }
+      var soll = { datum: r.datum, betrag: betrag, waehrung: waehrungVon(r), abgebucht: verlust, kurs: betrag / verlust };
+      Object.keys(soll).forEach(function (k) { if (v[k] !== soll[k]) { v[k] = soll[k]; geaendert = true; } });
+      if (r.ort && v.ort !== r.ort) { v.ort = r.ort; geaendert = true; }
+      if (r.geo && !v.geo) { v.geo = r.geo; geaendert = true; }
+      if (geaendert) v.geaendert = Date.now();
+    });
+    if (geaendert && einst.kategorien && STANDARD_KATEGORIEN.indexOf(WECHSELVERLUST_KAT) < 0 && einst.kategorien.indexOf(WECHSELVERLUST_KAT) < 0) einst.kategorien.push(WECHSELVERLUST_KAT);
+    return geaendert;
+  }
+  function istBarAusgabe(a) { return a.kategorie !== ABHEBUNG && a.zahlung === 'Bar' && !a.verlustVon; }
   function istGeprueft(a) { return a.geprueft === true || istBarAusgabe(a); }
   function euroVon(a) {
     if (istBarAusgabe(a) && fifoEuro[a.id] !== undefined) return fifoEuro[a.id];
@@ -2369,8 +2408,8 @@ html[data-thema="dunkel"] .ak-karte { color: #CFE6E4; }
     return $('waehrung').querySelector('option[value="' + c + '"]') ? c : (hauptCode());
   }
   function waehrungLabels() {
-    var abh = $('kategorie') && $('kategorie').value === ABHEBUNG;
-    $('betragLabel').textContent = (abh ? 'Auszahlung (' : 'Betrag (') + waehrungSymbol(formW()) + ')';
+    var abh = $('kategorie') && $('kategorie').value === ABHEBUNG, rk = $('kategorie') && $('kategorie').value === RUECKTAUSCH;
+    $('betragLabel').textContent = (abh ? 'Auszahlung (' : rk ? 'Abgegeben (' : 'Betrag (') + waehrungSymbol(formW()) + ')';
     $('gebuehrLabel').textContent = 'Automatengebühr (' + waehrungSymbol(formW()) + ')';
     $('gebuehrZeile').hidden = !abh || formEuro();
     gebuehrInfo();
@@ -2398,7 +2437,7 @@ html[data-thema="dunkel"] .ak-karte { color: #CFE6E4; }
   function preisHinweis() {
     var el = $('preisHinweis'); if (!el) return;
     var b = parseFloat($('betrag').value), kat = $('kategorie').value, w = formW(), mehrtaegig = $('verteilen').checked && $('datumBis').value > $('datum').value;
-    if (!reise || !(b > 0) || !kat || kat === ABHEBUNG || mehrtaegig) { el.hidden = true; return; }
+    if (!reise || !(b > 0) || !kat || kat === ABHEBUNG || kat === RUECKTAUSCH || mehrtaegig) { el.hidden = true; return; }
     var werte = ausgaben.filter(function (a) { return a.id !== bearbeiteId && a.kategorie === kat && !istAbh(a) && !istPauschal(a) && (a.waehrung || hauptCode()) === w && a.betrag > 0; })
       .map(function (a) { return a.betrag; }).sort(function (x, y) { return x - y; });
     if (werte.length < 4) { el.hidden = true; return; }
@@ -2482,8 +2521,33 @@ html[data-thema="dunkel"] .ak-karte { color: #CFE6E4; }
     }
     cb.closest('label').classList.toggle('gesperrt', bar);
     barAktiv = bar;
+    rueckUmschalten();
     berechne();
   }
+  // Rücktausch: nur „Abgegeben“ und „Erhalten (€)“, kein Zahlungsmittel, kein Kurs
+  function rueckUmschalten() {
+    var rk = $('kategorie').value === RUECKTAUSCH;
+    $('rueckZeile').hidden = !rk;
+    ['zahlung', 'zahlungLabel', 'geprueftLabel', 'verteilenLabel'].forEach(function (id) { $(id).hidden = rk; });
+    if (rk) {
+      $('zahlung').value = 'Bar'; $('kursZeile').hidden = true; $('kursOnlineBtn').hidden = true; $('rechenHinweis').hidden = true; $('barKursHinweis').hidden = true;
+      if ($('verteilen').checked) { $('verteilen').checked = false; verteilUmschalten(); }
+      $('beschreibung').placeholder = 'z. B. Wechselstube Flughafen';
+    } else $('beschreibung').placeholder = 'z. B. Abendessen am Strand';
+    rueckInfo();
+  }
+  function rueckInfo() {
+    if ($('kategorie').value !== RUECKTAUSCH) { $('rueckInfo').textContent = ''; return; }
+    var b = feldZahl('betrag'), er = feldZahl('erhalten');
+    if (!(b > 0)) { $('rueckInfo').textContent = 'Wie viel Bargeld habt ihr abgegeben und wie viel Euro bekommen?'; return; }
+    var virt = { id: '__rueck__', datum: $('datum').value || heute(), betrag: b, kategorie: RUECKTAUSCH, zahlung: 'Bar', waehrung: formW() };
+    var liste = ausgaben.slice(), idx = bearbeiteId ? liste.findIndex(function (a) { return a.id === bearbeiteId; }) : -1;
+    if (idx >= 0) liste[idx] = virt; else liste.push(virt);
+    var wert = fifoBerechnen(liste).euro['__rueck__'] || 0, t = 'Wert zum Kurs eurer Abhebungen: ' + euroFmt(wert);
+    if (er > 0) { var d = wert - er; t += d > 0.005 ? ' · Wechselverlust: ' + euroFmt(d) + ' (wird als Ausgabe „' + WECHSELVERLUST_KAT + '“ gebucht)' : ' · kein Verlust'; }
+    $('rueckInfo').textContent = t;
+  }
+  ['erhalten', 'betrag', 'datum'].forEach(function (id) { $(id).addEventListener('input', rueckInfo); });
   $('zahlung').addEventListener('change', kursBereichUmschalten);
   $('kategorie').addEventListener('change', function () { waehrungLabels(); kursBereichUmschalten(); preisHinweis(); });
   ['betrag', 'waehrung', 'datumBis', 'verteilen', 'datum'].forEach(function (id) { $(id).addEventListener('input', preisHinweis); $(id).addEventListener('change', preisHinweis); });
@@ -2523,7 +2587,7 @@ html[data-thema="dunkel"] .ak-karte { color: #CFE6E4; }
     $('kurs').value = startKurs();
     $('ort').value = einst.letzterOrt || '';
     anker = ['kurs'];
-    $('verteilen').checked = false; $('datumBis').value = ''; verteilUmschalten(); $('gebuehr').value = '';
+    $('verteilen').checked = false; $('datumBis').value = ''; verteilUmschalten(); $('gebuehr').value = ''; $('erhalten').value = '';
     formGeo = null; if (!geoLetzt || Date.now() - geoLetzt.zeit > 120000) geoHolen(); geoAnzeigen();
     fotoFormSetzen(null);
     letzteKategorie = $('kategorie').value;
@@ -2654,6 +2718,14 @@ html[data-thema="dunkel"] .ak-karte { color: #CFE6E4; }
     var betrag = feldZahl('betrag'), kurs = feldZahl('kurs'), euro = feldZahl('abgebucht');
     if ($('kategorie').value === ABHEBUNG && $('zahlung').value === 'Bar') { toast('Eine Bargeldabhebung kann nicht bar bezahlt werden. Bitte die Karte wählen.'); return; }
     var barModus = $('zahlung').value === 'Bar' && $('kategorie').value !== ABHEBUNG;
+    var rueckModus = $('kategorie').value === RUECKTAUSCH;
+    if (rueckModus) {
+      var erh = feldZahl('erhalten');
+      if (!(betrag > 0)) { toast('Bitte eingeben, wie viel Bargeld abgegeben wurde.'); return; }
+      if (!(erh > 0)) { toast('Bitte eingeben, wie viel Euro ihr bekommen habt.'); return; }
+      if (formEuro()) { toast('Ein Rücktausch geht nur für Bargeld in Landeswährung.'); return; }
+      barModus = true;
+    }
     if (formEuro()) { kurs = 1; euro = 0; anker = ['kurs', 'php']; }
     if (!(betrag > 0)) { toast('Bitte einen gültigen Betrag (' + waehrungSymbol(formW()) + ' oder €) eingeben.'); return; }
     if (!barModus) {
@@ -2688,7 +2760,8 @@ html[data-thema="dunkel"] .ak-karte { color: #CFE6E4; }
       eintrag.anker = anker.slice(); // merkt sich, welche Werte von Hand eingegeben wurden
     }
     if ($('geprueft').checked) eintrag.geprueft = true;
-    if ($('verteilen').checked && $('datumBis').value && $('datumBis').value > eintrag.datum) eintrag.bis = $('datumBis').value;
+    if ($('verteilen').checked && $('datumBis').value && $('datumBis').value > eintrag.datum && !rueckModus) eintrag.bis = $('datumBis').value;
+    if (rueckModus) { eintrag.zahlung = 'Bar'; eintrag.erhalten = Math.round(feldZahl('erhalten') * 100) / 100; delete eintrag.geprueft; if (!eintrag.beschreibung) eintrag.beschreibung = 'Rücktausch Wechselstube'; }
     if (!bearbeiteId) {
       var dop = ausgaben.filter(function (a) { return a.datum === eintrag.datum && a.kategorie === eintrag.kategorie && waehrungVon(a) === eintrag.waehrung && Math.abs(a.betrag - eintrag.betrag) < 0.005; })[0];
       if (dop && !confirm('Es gibt am ' + datumAnzeige(dop.datum) + ' schon eine Ausgabe „' + (dop.beschreibung || dop.kategorie) + '“ über ' + dop.betrag.toLocaleString('de-DE') + ' ' + waehrungSymbol(eintrag.waehrung) + (dop.zahlung ? ' (' + dop.zahlung + ')' : '') + '.\n\nTrotzdem speichern?')) return;
@@ -2714,7 +2787,7 @@ html[data-thema="dunkel"] .ak-karte { color: #CFE6E4; }
       toast('Änderung gespeichert');
     } else {
       ausgaben.push(eintrag);
-      toast('Ausgabe gespeichert');
+      toast(rueckModus ? 'Rücktausch gebucht' : 'Ausgabe gespeichert');
     }
     summen(); // kurzes Vibrieren als Rückmeldung
     vsCache = null;
@@ -2771,6 +2844,9 @@ html[data-thema="dunkel"] .ak-karte { color: #CFE6E4; }
     return kopie;
   }
   // Betrag in der Währung des Eintrags, darunter klein der Euro-Wert
+  function rueckBetragHtml(a) {
+    return '<span class="wert-peso">−' + zahl(a.betrag) + ' ' + esc(waehrungSymbol(waehrungVon(a))) + '</span><span class="wert-euro">→ ' + euroFmt(a.erhalten || 0) + ' erhalten</span>';
+  }
   function eintragBetragHtml(a) {
     var c = waehrungVon(a);
     if (c === 'EUR') return '<span class="wert-peso">' + euroFmt(a.betrag) + '</span>';
@@ -2789,6 +2865,8 @@ html[data-thema="dunkel"] .ak-karte { color: #CFE6E4; }
     'Flüge': { c: '#3E86C9', i: 'M2 22h20M6.36 17.4 4 17l-2-4 1.1-.55a2 2 0 0 1 1.8 0l.17.1a2 2 0 0 0 1.8 0L8 12 5 6l.9-.45a2 2 0 0 1 2.09.2l4.02 3a2 2 0 0 0 2.1.2l4.19-2.06a2.41 2.41 0 0 1 1.73-.17L21 7a1.4 1.4 0 0 1 .87 1.99l-.38.76c-.23.46-.6.84-1.07 1.08L7.58 17.2a2 2 0 0 1-1.22.18Z' },
     'Hunde': { c: '#5E8C3A', i: 'M13 4a2 2 0 1 1-4 0 2 2 0 0 1 4 0M20 8a2 2 0 1 1-4 0 2 2 0 0 1 4 0M22 16a2 2 0 1 1-4 0 2 2 0 0 1 4 0M9 10a5 5 0 0 1 5 5v3.5a3.5 3.5 0 0 1-6.84 1.05Q6.52 17.48 4.46 16.84A3.5 3.5 0 0 1 5.5 10Z' },
     'Wäsche': { c: '#2F95C9', i: 'M5.5 3h13A1.5 1.5 0 0 1 20 4.5v15a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19.5v-15A1.5 1.5 0 0 1 5.5 3zM4 7.2h16M7.2 5.1h.01M9.8 5.1h.01M12 18.6a4.6 4.6 0 1 0 0-9.2 4.6 4.6 0 0 0 0 9.2zM9.4 14.6c.9-.7 1.7-.7 2.6 0s1.7.7 2.6 0' },
+    'Rücktausch': { c: '#4A6B70', i: 'M4 8h13M13.5 4.5 17 8l-3.5 3.5M20 16H7M10.5 12.5 7 16l3.5 3.5' },
+    'Gebühren': { c: '#8A6D3B', i: 'M7.5 17.5l9-11M8.2 9.6a1.9 1.9 0 1 0 0-3.8 1.9 1.9 0 0 0 0 3.8zM15.8 18.2a1.9 1.9 0 1 0 0-3.8 1.9 1.9 0 0 0 0 3.8z' },
     'Bargeldabhebung': { c: '#4A6B70', i: 'M4 3.5h16v10H4zM7 6.3h10v3.4H7zM7 12.3h10M8.5 12.3v8.2h7v-8.2M12 17.6a1.6 1.6 0 1 0 0-3.2 1.6 1.6 0 0 0 0 3.2z' }
   };
   var KAT_EXTRA = ['#2E9E6B', '#B5832B', '#5468C4', '#C2553F', '#3E8FB0', '#8E5BB5', '#2F7D5B', '#C7731E', '#A04566', '#4F7A8C'];
@@ -2861,7 +2939,7 @@ html[data-thema="dunkel"] .ak-karte { color: #CFE6E4; }
     var h = heute(); if (h < reise.start || (reise.ende && h > reise.ende)) return '';
     var code = bg[0].code, von = tagPlus(h, -4); if (von < reise.start) von = reise.start;
     var n = tageZwischen(von, h) + 1;
-    var bar = ausgaben.filter(function (a) { return istBarAusgabe(a) && waehrungVon(a) === code; });
+    var bar = ausgaben.filter(function (a) { return istBarAusgabe(a) && !istRueck(a) && waehrungVon(a) === code; });
     var pt = proTagVerteilt(bar, function (a) { return a.betrag; }), summe = 0;
     for (var i = 0; i < n; i++) summe += pt[tagPlus(von, i)] || 0;
     if (!(summe > 0)) return '';
@@ -2904,13 +2982,13 @@ html[data-thema="dunkel"] .ak-karte { color: #CFE6E4; }
   function eintragHtml(a) {
     var zeile1 = istPauschal(a) ? esc(datumAnzeige(a.datum).slice(0, 6) + ' – ' + datumAnzeige(a.bis)) + ' · ' + verteilTage(a) + ' Tage' : esc(datumAnzeige(a.datum));
     var status = istGeprueft(a) ? '' : '<span class="e-status"><span class="offen-tag">Kurs offen</span></span>';
-    var teile2 = [esc(istAbh(a) ? 'Bargeld' : a.kategorie), ortVon(a) ? esc(ortVon(a)) : ''].filter(Boolean);
+    var teile2 = [esc(istRueck(a) ? 'Rücktausch' : istAbh(a) ? 'Bargeld' : a.kategorie), ortVon(a) ? esc(ortVon(a)) : ''].filter(Boolean);
     if (!a.geo) zeile1 = '<svg class="kein-gps" viewBox="0 0 24 24" role="img" aria-label="ohne Standort"><title>Noch kein Standort</title><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0C18.5 15.4 12 21 12 21z"/><circle cx="12" cy="10" r="2.2"/><path d="M4 4l16 16"/></svg>' + zeile1;
     if (a.foto) zeile1 += '<svg class="hat-foto" viewBox="0 0 24 24" role="img" aria-label="mit Foto"><path d="M4 8h3l1.5-2.5h7L17 8h3v11H4z"/><circle cx="12" cy="13.5" r="3.5"/></svg>';
     var meta = '<span class="m-zeile">' + zeile1 + '</span><span class="m-zeile">' + (teile2.length ? teile2.join(' · ') : '–') + '</span><span class="m-zeile m-zahl">' + (a.zahlung ? esc(a.zahlung) : '–') + '</span>';
     return '<div class="eintrag' + (istGeprueft(a) ? ' erledigt' : '') + '" data-id="' + esc(a.id) + '" data-datum="' + esc(a.datum) + '">' + katIcon(a.kategorie) +
       '<div class="e-mitte"><div class="beschr">' + esc(a.beschreibung || a.kategorie) + '</div><div class="meta">' + meta + '</div></div>' +
-      '<div class="betrag">' + eintragBetragHtml(a) + status + '</div>' +
+      '<div class="betrag">' + (istRueck(a) ? rueckBetragHtml(a) : eintragBetragHtml(a)) + status + '</div>' +
       '<div class="aktionen">' +
       '<button type="button" class="klein hell" data-aktion="edit" aria-label="Ändern"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></svg></button>' +
       '<button type="button" class="klein rot" data-aktion="del" aria-label="Löschen"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button>' +
@@ -3041,6 +3119,14 @@ html[data-thema="dunkel"] .ak-karte { color: #CFE6E4; }
     var id = btn.closest('.eintrag').getAttribute('data-id');
     var a = ausgaben.filter(function (x) { return x.id === id; })[0];
     if (!a) return;
+    // Der Wechselverlust wird aus dem Rücktausch berechnet: stattdessen den Rücktausch öffnen bzw. löschen
+    if (a.verlustVon) {
+      var rk = ausgaben.filter(function (x) { return x.id === a.verlustVon; })[0];
+      if (!rk) return;
+      toast(btn.getAttribute('data-aktion') === 'del' ? 'Der Wechselverlust gehört zum Rücktausch – zum Entfernen den Rücktausch löschen.' : 'Der Wechselverlust wird aus dem Rücktausch berechnet.');
+      if (btn.getAttribute('data-aktion') === 'del') return;
+      a = rk; id = rk.id;
+    }
     if (btn.getAttribute('data-aktion') === 'del') {
       var idx = ausgaben.findIndex(function (x) { return x.id === id; });
       ausgaben.splice(idx, 1);
@@ -3070,6 +3156,7 @@ html[data-thema="dunkel"] .ak-karte { color: #CFE6E4; }
       $('geprueft').checked = istGeprueft(a);
       $('verteilen').checked = !!a.bis; $('datumBis').value = a.bis || ''; verteilUmschalten();
       $('gebuehr').value = a.gebuehr > 0 ? a.gebuehr : ''; waehrungLabels();
+      $('erhalten').value = a.erhalten > 0 ? a.erhalten : '';
       formGeo = a.geo ? Object.assign({}, a.geo) : null; geoAnzeigen();
       fotoFormSetzen(a.foto);
       $('formTitel').textContent = 'Ausgabe ändern';
@@ -3484,7 +3571,7 @@ html[data-thema="dunkel"] .ak-karte { color: #CFE6E4; }
     var codes = [];
     ausgaben.forEach(function (a) { if (istAbh(a) || istBarAusgabe(a)) { var c = waehrungVon(a); if (codes.indexOf(c) < 0) codes.push(c); } });
     return codes.map(function (c) {
-      var abh = ausgaben.filter(function (a) { return istAbh(a) && waehrungVon(a) === c; });
+      var abh = ausgaben.filter(function (a) { return a.kategorie === ABHEBUNG && waehrungVon(a) === c; });
       var bar = ausgaben.filter(function (a) { return istBarAusgabe(a) && waehrungVon(a) === c; });
       var abhL = abh.reduce(function (s, a) { return s + a.betrag; }, 0), barL = bar.reduce(function (s, a) { return s + a.betrag; }, 0);
       return { code: c, symbol: waehrungSymbol(c), abgehoben: abhL, barBezahlt: barL, rest: runden(abhL - barL), restEuro: runden(summeEuro(abh) - summeEuro(bar)) };
@@ -5047,7 +5134,10 @@ html[data-thema="dunkel"] .ak-karte { color: #CFE6E4; }
     var neg = false;
     bargeldProWaehrung().forEach(function (b) {
       if (b.rest < 0) { neg = true; punkte.push({ w: true, t: 'Bargeldbestand im Minus (' + zahl(b.rest) + ' ' + b.symbol + '): Es fehlt eine Abhebung.' }); }
-      else if (b.rest > 0) punkte.push({ w: false, t: 'Restbargeld: ' + zahl(b.rest) + ' ' + b.symbol + (b.code === 'EUR' ? '' : ' (≈ ' + euroFmt(b.restEuro) + ')') + '. Er ist in der Verrechnung berücksichtigt.' });
+      else if (b.rest > 0) {
+        punkte.push({ w: false, t: 'Restbargeld: ' + zahl(b.rest) + ' ' + b.symbol + (b.code === 'EUR' ? '' : ' (≈ ' + euroFmt(b.restEuro) + ')') + '. Behaltet ihr es, ist es in der Verrechnung berücksichtigt.' + (b.code === 'EUR' ? '' : ' Habt ihr es an der Wechselstube getauscht, als Rücktausch buchen.'), aktion: b.code === 'EUR' ? '' : 'rueck:' + b.code, knopf: 'Rücktausch buchen' });
+        punkte.push({ w: false, t: 'Nicht tauschbarer Rest (z. B. Münzen), den ihr nicht mehr nutzt: als Verlust ausbuchen.', aktion: 'restweg:' + b.code, knopf: 'Ausbuchen' });
+      }
     });
     if (reise.ende && heute() < reise.ende) punkte.push({ w: true, t: 'Das Reiseende (' + datumAnzeige(reise.ende) + ') ist noch nicht erreicht.' });
     var st = statistik({ ausgaben: ausgaben, einst: einst }, reise);
@@ -5100,10 +5190,29 @@ html[data-thema="dunkel"] .ak-karte { color: #CFE6E4; }
     h += '<button type="button" data-ab="abschliessen" style="margin-top:12px">Reise jetzt abschließen' + (warn ? ' (' + warn + (warn === 1 ? ' Hinweis' : ' Hinweise') + ')' : '') + '</button>';
     $('checkListe').innerHTML = h;
   }
+  // Restbargeld aus dem Abschluss: Rücktausch im Formular vorbereiten oder Rest als Verlust ausbuchen
+  function restbargeldBuchen(art, code) {
+    if (reise && reise.status === 'abgeschlossen') { toast('Die Reise ist abgeschlossen. Zum Ändern zuerst wieder öffnen.'); return; }
+    var b = bargeldProWaehrung().filter(function (x) { return x.code === code; })[0]; if (!b || !(b.rest > 0)) return;
+    if (art === 'restweg') {
+      var t = prompt('Wie viel ' + b.symbol + ' ausbuchen? (Rest: ' + zahl(b.rest) + ' ' + b.symbol + ')', String(b.rest).replace('.', ','));
+      if (t === null) return; var w = parseFloat(String(t).replace(',', '.')); if (!(w > 0) || w > b.rest + 0.001) { toast('Bitte einen Betrag bis ' + zahl(b.rest) + ' ' + b.symbol + ' eingeben.'); return; }
+      ausgaben.push({ id: neueId(), datum: heute() > (reise.ende || heute()) ? reise.ende : heute(), betrag: Math.round(w * 100) / 100, kategorie: WECHSELVERLUST_KAT, zahlung: 'Bar', waehrung: code, beschreibung: 'Restbargeld ausgebucht (nicht tauschbar)', geaendert: Date.now() });
+      kategorienAbgleichen(); speichern(); zeichnen(); toast('Rest ausgebucht'); abschlussRendern(); checkZeigen(); return;
+    }
+    $('neuKopfBtn').click();
+    setTimeout(function () {
+      if ($('waehrung').querySelector('option[value="' + code + '"]')) { $('waehrung').value = code; waehrungLabels(); }
+      $('kategorie').value = RUECKTAUSCH; letzteKategorie = RUECKTAUSCH; waehrungLabels(); kursBereichUmschalten();
+      $('betrag').value = b.rest; rueckInfo(); $('erhalten').focus();
+    }, 120);
+  }
   $('abschlussKarte').addEventListener('click', function (e) {
     var ck = e.target.closest('[data-ck]');
     if (ck) {
-      if (ck.getAttribute('data-ck') === 'kurs') {
+      var cka = ck.getAttribute('data-ck');
+      if (cka.indexOf('rueck:') === 0 || cka.indexOf('restweg:') === 0) { restbargeldBuchen(cka.split(':')[0], cka.split(':')[1]); return; }
+      if (cka === 'kurs') {
         nurOffen = true; $('nurOffen').checked = true; tabWechseln('ausgaben'); zeichnen();
       } else { tabWechseln('orte'); zeichnen(); }
       seiteOeffnen('ueb');
