@@ -787,7 +787,7 @@ body.rs-haupt #abschlussKarte .kopf-klick::before, body.rs-haupt #abschlussKarte
 /* Ticket: Zeile „Alle Kategorien · x Ausgaben“ entfällt */
 #gesamtSub { display: none !important; }
 /* Lösch-Hinweis: breit, einzeilig, wegwischbar */
-.undo { left: 0; right: 0; margin: 0 auto; width: calc(100% - 24px); max-width: 520px; transform: none; box-sizing: border-box; padding: 8px 8px 8px 18px; bottom: calc(18px + env(safe-area-inset-bottom)); touch-action: pan-y; }
+.undo { z-index: 2050; left: 0; right: 0; margin: 0 auto; width: calc(100% - 24px); max-width: 520px; transform: none; box-sizing: border-box; padding: 8px 8px 8px 18px; bottom: calc(18px + env(safe-area-inset-bottom)); touch-action: pan-y; }
 .undo #undoText { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
 .undo button { flex: none; white-space: nowrap; }
 
@@ -1222,6 +1222,10 @@ html[data-thema="dunkel"] .ort-gps { color: #CFE6E4; }
 #gpTempo { flex: none; width: 52px; height: 38px; margin: 0; padding: 0; font-size: 14px; font-weight: 700; }
 .route-jetzt { display: flex; align-items: center; justify-content: center; }
 .route-jetzt span { display: block; margin: 2px; flex: none; box-sizing: border-box; width: 24px; height: 24px; border-radius: 50%; background: #F5A524; border: 3px solid #fff; box-shadow: 0 0 0 8px rgba(245,165,36,.3), 0 3px 8px rgba(0,0,0,.35); }
+.umb-box { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--linie, rgba(0,0,0,.08)); }
+.umb-box h3 { margin: 0 0 4px; }
+.umb-box #umbBtn { width: 100%; margin-top: 8px; }
+.umb-vorschau { font-size: 14px; margin: 10px 2px 0; line-height: 1.4; }
 .preis-hinweis { margin: 6px 2px 2px; font-size: 13px; line-height: 1.35; color: var(--grau); display: flex; gap: 6px; align-items: baseline; }
 .preis-hinweis b { white-space: nowrap; }
 .preis-hinweis.teurer b { color: #C2410C; }
@@ -3012,7 +3016,7 @@ html[data-thema="dunkel"] .ak-karte { color: #CFE6E4; }
     window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' }); // genauso weich wie das Hochscrollen
   }
   var loeschStapel = [], undoTimer;
-  function undoZeigen() {
+  function undoZeigen() { zahlUndo = null;
     verschiebUndo = null;
     var n = loeschStapel.length;
     $('undoText').textContent = n === 1 ? 'Ausgabe gelöscht' : n + ' Ausgaben gelöscht';
@@ -3072,13 +3076,18 @@ html[data-thema="dunkel"] .ak-karte { color: #CFE6E4; }
   // Rückgängig für Verschieben
   var verschiebUndo = null;
   function verschiebUndoZeigen(vorher) {
-    loeschStapel = []; verschiebUndo = vorher;
+    loeschStapel = []; verschiebUndo = vorher; zahlUndo = null;
     $('undoText').textContent = 'Ausgabe verschoben';
     var ub = $('undoBar'); ub.style.transition = 'none'; ub.style.transform = ''; ub.style.opacity = ''; ub.hidden = false;
     clearTimeout(undoTimer);
     undoTimer = setTimeout(function () { verschiebUndo = null; $('undoBar').hidden = true; }, 6000);
   }
   $('undoBtn').addEventListener('click', function () {
+    if (zahlUndo) {
+      var zu = zahlUndo; zahlUndo = null; clearTimeout(undoTimer); $('undoBar').hidden = true; var jz = Date.now();
+      zu.forEach(function (z) { var a = ausgaben.filter(function (x) { return x.id === z.id; })[0]; if (a) { a.zahlung = z.zahlung; a.geaendert = jz; } });
+      speichern(); zeichnen(); toast('Umbuchung rückgängig gemacht'); return;
+    }
     if (verschiebUndo) {
       var v = verschiebUndo; verschiebUndo = null; clearTimeout(undoTimer); $('undoBar').hidden = true;
       var jetzt = Date.now();
@@ -3556,8 +3565,65 @@ html[data-thema="dunkel"] .ak-karte { color: #CFE6E4; }
         ' kein Zahlungsmittel und fehlen in der Verrechnung.</span> Setze sie im Kasten „Bargeldbestand“ auf „Bar“ oder ändere sie einzeln.');
     }
     html += notizen.map(function (n) { return '<p class="hinweis">' + n + '</p>'; }).join('');
+    html += umbuchenHtml();
     $('tab-abrechnung').innerHTML = html;
+    umbuchenVorschau();
   }
+  // ---------- Zahlungsmittel umbuchen (z. B. alles von KK Sabine auf ING, wenn schon über das Gemeinschaftskonto ausgeglichen) ----------
+  var umb = null;
+  function umbStand() {
+    if (!umb || umb.reise !== (reise && reise.id)) umb = { reise: reise && reise.id, von: 'KK Sabine', nach: 'ING', ab: reise && reise.start || '', bis: heute(), abh: true };
+    return umb;
+  }
+  function umbuchenHtml() {
+    var u = umbStand(), zm = ZAHLUNGSMITTEL.filter(function (z) { return z !== 'Bar'; });
+    function opts(w) { return zm.map(function (z) { return '<option' + (z === w ? ' selected' : '') + '>' + esc(z) + '</option>'; }).join(''); }
+    return '<div class="umb-box"><h3>Zahlungsmittel umbuchen</h3>' +
+      '<p class="hinweis">Habt ihr Ausgaben schon untereinander ausgeglichen (z. B. über das Gemeinschaftskonto), bucht sie hier auf einmal um – dann fallen sie aus der Verrechnung.</p>' +
+      '<div class="zeile"><div><label for="umbVon">Von</label><select id="umbVon">' + opts(u.von) + '</select></div><div><label for="umbNach">Nach</label><select id="umbNach">' + opts(u.nach) + '</select></div></div>' +
+      '<div class="zeile"><div><label for="umbAb">Zeitraum ab</label><input type="date" id="umbAb" value="' + esc(u.ab) + '"></div><div><label for="umbBis">bis</label><input type="date" id="umbBis" value="' + esc(u.bis) + '"></div></div>' +
+      '<label class="check"><input type="checkbox" id="umbAbh"' + (u.abh ? ' checked' : '') + '> inkl. Bargeldabhebungen</label>' +
+      '<p class="umb-vorschau" id="umbVorschau"></p>' +
+      '<button type="button" id="umbBtn">Umbuchen</button></div>';
+  }
+  function umbTreffer() {
+    var u = umbStand();
+    return ausgaben.filter(function (a) {
+      if (a.zahlung !== u.von || a.verlustVon || istRueck(a)) return false;
+      if (a.kategorie === ABHEBUNG && !u.abh) return false;
+      if (u.ab && a.datum < u.ab) return false;
+      if (u.bis && a.datum > u.bis) return false;
+      return true;
+    });
+  }
+  function umbuchenVorschau() {
+    var el = $('umbVorschau'); if (!el) return; var u = umbStand(), t = umbTreffer(), btn = $('umbBtn');
+    var nAbh = t.filter(function (a) { return a.kategorie === ABHEBUNG; }).length, nAus = t.length - nAbh;
+    if (u.von === u.nach) { el.textContent = 'Bitte zwei verschiedene Zahlungsmittel wählen.'; btn.disabled = true; return; }
+    if (!t.length) { el.textContent = 'Keine passenden Einträge mit „' + u.von + '“ im gewählten Zeitraum.'; btn.disabled = true; return; }
+    el.innerHTML = '<b>' + nAus + (nAus === 1 ? ' Ausgabe' : ' Ausgaben') + (nAbh ? ' + ' + nAbh + (nAbh === 1 ? ' Abhebung' : ' Abhebungen') : '') + ' · ' + esc(euroFmt(summeEuro(t))) + '</b> werden von „' + esc(u.von) + '“ auf „' + esc(u.nach) + '“ umgebucht.';
+    btn.disabled = !!(reise && reise.status === 'abgeschlossen');
+  }
+  var zahlUndo = null;
+  function umbuchenAusfuehren() {
+    var u = umbStand(), t = umbTreffer(); if (!t.length || u.von === u.nach) return;
+    if (reise && reise.status === 'abgeschlossen') { toast('Die Reise ist abgeschlossen. Zum Ändern zuerst wieder öffnen.'); return; }
+    if (!confirm(t.length + (t.length === 1 ? ' Eintrag' : ' Einträge') + ' (' + euroFmt(summeEuro(t)) + ') von „' + u.von + '“ auf „' + u.nach + '“ umbuchen?')) return;
+    var jetzt = Date.now(), vorher = t.map(function (a) { return { id: a.id, zahlung: a.zahlung }; });
+    t.forEach(function (a) { a.zahlung = u.nach; a.geaendert = jetzt; });
+    speichern(); zeichnen();
+    loeschStapel = []; verschiebUndo = null; zahlUndo = vorher;
+    $('undoText').textContent = t.length + (t.length === 1 ? ' Eintrag' : ' Einträge') + ' umgebucht';
+    var ub = $('undoBar'); ub.style.transition = 'none'; ub.style.transform = ''; ub.style.opacity = ''; ub.hidden = false;
+    clearTimeout(undoTimer); undoTimer = setTimeout(function () { zahlUndo = null; $('undoBar').hidden = true; }, 8000);
+  }
+  $('tab-abrechnung').addEventListener('input', function (e) {
+    var u = umbStand(), id = e.target.id;
+    if (id === 'umbVon') u.von = e.target.value; else if (id === 'umbNach') u.nach = e.target.value;
+    else if (id === 'umbAb') u.ab = e.target.value; else if (id === 'umbBis') u.bis = e.target.value; else if (id === 'umbAbh') u.abh = e.target.checked; else return;
+    umbuchenVorschau();
+  });
+  $('tab-abrechnung').addEventListener('click', function (e) { if (e.target.closest('#umbBtn')) umbuchenAusfuehren(); });
   $('tab-abrechnung').addEventListener('change', function (e) {
     if (e.target.id !== 'restbei') return;
     if (reise && reise.status === 'abgeschlossen') return;
