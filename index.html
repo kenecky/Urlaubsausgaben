@@ -1935,7 +1935,8 @@ html[data-thema="dunkel"] .ak-karte { color: #CFE6E4; }
 
   var ABHEBUNG = 'Bargeldabhebung'; // zählt nicht zur Statistik, nur Dokumentation
   var RUECKTAUSCH = 'Rücktausch';     // Bargeld an der Wechselstube zurückgetauscht: verringert den Bestand, keine Ausgabe
-  var WECHSELVERLUST_KAT = 'Gebühren'; // der Verlust beim Rücktausch ist eine echte Ausgabe
+  var WECHSELVERLUST_KAT = 'Wechselverlust'; // der Verlust beim Rücktausch ist eine echte Ausgabe, gehört aber zu keinem Tag
+  function istTagNeutral(a) { return a.kategorie === WECHSELVERLUST_KAT; }
   var STANDARD_KATEGORIEN = ['Essen & Trinken', 'Unterkunft', 'Transport', 'Aktivitäten', 'Einkaufen', 'Sonstiges'];
   var ZAHLUNGSMITTEL = ['Bar', 'KK Sabine', 'KK Tobi', 'ING']; // ING = Gemeinschaftskonto (in der Verrechnung neutral)
   var STANDARD_KURS = 70; // Rückfall für Einträge ohne Kurs, wird je Reise gesetzt
@@ -2216,12 +2217,14 @@ html[data-thema="dunkel"] .ak-karte { color: #CFE6E4; }
         if (einst.geloescht) delete einst.geloescht[vid];
         geaendert = true;
       }
-      var soll = { datum: r.datum, betrag: betrag, waehrung: waehrungVon(r), abgebucht: verlust, kurs: betrag / verlust };
+      var soll = { kategorie: WECHSELVERLUST_KAT, datum: r.datum, betrag: betrag, waehrung: waehrungVon(r), abgebucht: verlust, kurs: betrag / verlust };
       Object.keys(soll).forEach(function (k) { if (v[k] !== soll[k]) { v[k] = soll[k]; geaendert = true; } });
       if (r.ort && v.ort !== r.ort) { v.ort = r.ort; geaendert = true; }
       if (r.geo && !v.geo) { v.geo = r.geo; geaendert = true; }
       if (geaendert) v.geaendert = Date.now();
     });
+    // ältere Buchungen (früher „Gebühren“) auf die eigene Kategorie umstellen
+    ausgaben.forEach(function (a) { if ((a.verlustVon || a.restweg || a.beschreibung === 'Restbargeld ausgebucht (nicht tauschbar)') && a.kategorie !== WECHSELVERLUST_KAT) { a.kategorie = WECHSELVERLUST_KAT; a.geaendert = Date.now(); geaendert = true; } });
     if (geaendert && einst.kategorien && STANDARD_KATEGORIEN.indexOf(WECHSELVERLUST_KAT) < 0 && einst.kategorien.indexOf(WECHSELVERLUST_KAT) < 0) einst.kategorien.push(WECHSELVERLUST_KAT);
     return geaendert;
   }
@@ -2548,7 +2551,7 @@ html[data-thema="dunkel"] .ak-karte { color: #CFE6E4; }
     var liste = ausgaben.slice(), idx = bearbeiteId ? liste.findIndex(function (a) { return a.id === bearbeiteId; }) : -1;
     if (idx >= 0) liste[idx] = virt; else liste.push(virt);
     var wert = fifoBerechnen(liste).euro['__rueck__'] || 0, t = 'Wert zum Kurs eurer Abhebungen: ' + euroFmt(wert);
-    if (er > 0) { var d = wert - er; t += d > 0.005 ? ' · Wechselverlust: ' + euroFmt(d) + ' (wird als Ausgabe „' + WECHSELVERLUST_KAT + '“ gebucht)' : ' · kein Verlust'; }
+    if (er > 0) { var d = wert - er; t += d > 0.005 ? ' · Wechselverlust: ' + euroFmt(d) + ' (wird als Ausgabe „' + WECHSELVERLUST_KAT + '“ gebucht, zählt nicht in „Pro Tag“)' : ' · kein Verlust'; }
     $('rueckInfo').textContent = t;
   }
   ['erhalten', 'betrag', 'datum'].forEach(function (id) { $(id).addEventListener('input', rueckInfo); });
@@ -2870,6 +2873,7 @@ html[data-thema="dunkel"] .ak-karte { color: #CFE6E4; }
     'Hunde': { c: '#5E8C3A', i: 'M13 4a2 2 0 1 1-4 0 2 2 0 0 1 4 0M20 8a2 2 0 1 1-4 0 2 2 0 0 1 4 0M22 16a2 2 0 1 1-4 0 2 2 0 0 1 4 0M9 10a5 5 0 0 1 5 5v3.5a3.5 3.5 0 0 1-6.84 1.05Q6.52 17.48 4.46 16.84A3.5 3.5 0 0 1 5.5 10Z' },
     'Wäsche': { c: '#2F95C9', i: 'M5.5 3h13A1.5 1.5 0 0 1 20 4.5v15a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19.5v-15A1.5 1.5 0 0 1 5.5 3zM4 7.2h16M7.2 5.1h.01M9.8 5.1h.01M12 18.6a4.6 4.6 0 1 0 0-9.2 4.6 4.6 0 0 0 0 9.2zM9.4 14.6c.9-.7 1.7-.7 2.6 0s1.7.7 2.6 0' },
     'Rücktausch': { c: '#4A6B70', i: 'M4 8h13M13.5 4.5 17 8l-3.5 3.5M20 16H7M10.5 12.5 7 16l3.5 3.5' },
+    'Wechselverlust': { c: '#8A6D3B', i: 'M4 8h13M13.5 4.5 17 8l-3.5 3.5M20 16H7M10.5 12.5 7 16l3.5 3.5' },
     'Gebühren': { c: '#8A6D3B', i: 'M7.5 17.5l9-11M8.2 9.6a1.9 1.9 0 1 0 0-3.8 1.9 1.9 0 0 0 0 3.8zM15.8 18.2a1.9 1.9 0 1 0 0-3.8 1.9 1.9 0 0 0 0 3.8z' },
     'Bargeldabhebung': { c: '#4A6B70', i: 'M4 3.5h16v10H4zM7 6.3h10v3.4H7zM7 12.3h10M8.5 12.3v8.2h7v-8.2M12 17.6a1.6 1.6 0 1 0 0-3.2 1.6 1.6 0 0 0 0 3.2z' }
   };
@@ -2907,7 +2911,7 @@ html[data-thema="dunkel"] .ak-karte { color: #CFE6E4; }
   function schnittProTag() {
     var h = heute(), s = reise.start, e = reise.ende, tage = 1, gesamtT = 0;
     if (s) { gesamtT = e ? tageZwischen(s, e) + 1 : 0; if (h >= s) { var bis = (e && h > e) ? e : h; tage = tageZwischen(s, bis) + 1; } }
-    var n = Math.max(1, gesamtT || tage), ohne = ausgaben.filter(function (a) { return !istAbh(a); });
+    var n = Math.max(1, gesamtT || tage), ohne = ausgaben.filter(function (a) { return !istAbh(a) && !istTagNeutral(a); });
     return { tage: n, euro: summeEuro(ohne) / n, lokal: summePeso(ohne) / n, mitStart: !!s };
   }
   function ticketBudgetRendern() {
@@ -3396,7 +3400,7 @@ html[data-thema="dunkel"] .ak-karte { color: #CFE6E4; }
   function istUnterkunftTransport(a) { var k = String(a.kategorie || '').toLowerCase(); return k === 'unterkunft' || k === 'transport'; }
   function renderProTag() {
     var ohneAbh = ausgaben.filter(function (a) { return !istAbh(a); });
-    var tagListe = ohneAbh.filter(function (a) { return (!nurTagesAusgaben || (!istPauschal(a) && !ganzeReise(a))) && (!ohneUnterkunftTransport || !istUnterkunftTransport(a)); });
+    var tagListe = ohneAbh.filter(function (a) { return !istTagNeutral(a) && (!nurTagesAusgaben || (!istPauschal(a) && !ganzeReise(a))) && (!ohneUnterkunftTransport || !istUnterkunftTransport(a)); });
     var pausHtml = '<label class="check" style="margin:2px 0 4px"><input type="checkbox" id="nurTagesAusgaben"' + (nurTagesAusgaben ? ' checked' : '') + '> Nur Tagesausgaben</label>' +
       '<label class="check" style="margin:6px 0 10px"><input type="checkbox" id="ohneUnterkunftTransport"' + (ohneUnterkunftTransport ? ' checked' : '') + '> Ohne Unterkunft und Transport</label>';
     if (!tagListe.length) {
@@ -3692,7 +3696,7 @@ html[data-thema="dunkel"] .ak-karte { color: #CFE6E4; }
     var euroModus = b.waehrung === 'EUR';
     var fmt = euroModus ? euroFmt : geld;
     var ausgegeben = euroModus ? summeEuro(ohneAbh) : summePeso(ohneAbh);
-    var tagListe = ohneAbh.filter(function (a) { return !istPauschal(a); });
+    var tagListe = ohneAbh.filter(function (a) { return !istPauschal(a) && !istTagNeutral(a); });
     var tageskosten = euroModus ? summeEuro(tagListe) : summePeso(tagListe);
     var pauschalK = ausgegeben - tageskosten; // Kosten für die gesamte Reise (Flüge, Hunde …)
     var rest = b.betrag - ausgegeben;
@@ -4034,6 +4038,9 @@ html[data-thema="dunkel"] .ak-karte { color: #CFE6E4; }
     if (a.geprueft === true) e.geprueft = true;
     if (a.pauschal === true) e.pauschal = true;
     if (a.gebuehr > 0 && isFinite(a.gebuehr)) e.gebuehr = a.gebuehr;
+    if (a.erhalten > 0 && isFinite(a.erhalten)) e.erhalten = a.erhalten;
+    if (typeof a.verlustVon === 'string' && a.verlustVon) e.verlustVon = a.verlustVon.slice(0, 80);
+    if (a.restweg === true) e.restweg = true;
     if (geoSauber(a.geo)) e.geo = geoSauber(a.geo);
     if (typeof a.bis === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(a.bis) && a.bis > a.datum) e.bis = a.bis;
     if (gueltigerAnker(a.anker)) e.anker = a.anker.slice();
@@ -4115,12 +4122,18 @@ html[data-thema="dunkel"] .ak-karte { color: #CFE6E4; }
         if (importModus === 'merge') {
           var m = mergeBerechnen(gueltig, neu ? sauberGeloescht(neu.geloescht) : {});
           var st = m.st;
-          if (!st.neu && !st.akt && !st.entfernt) { $('mergeInfo').textContent = 'Zuletzt geprüft: Ihr seid schon auf demselben Stand.'; toast('Nichts zu ergänzen – gleicher Stand.'); return; }
+          var metaS = (!Array.isArray(daten) && daten.reise) ? reiseSauber(daten.reise) : null, schliessen = !!(metaS && reise && metaS.id === reise.id && metaS.status === 'abgeschlossen' && reise.status !== 'abgeschlossen');
+          if (!st.neu && !st.akt && !st.entfernt) {
+            if (schliessen && confirm('Die Reise ist in der Sicherung abgeschlossen. Hier ebenfalls abschließen?')) { abschlussUebernehmen(reisen.filter(function (r) { return r.id === reise.id; })[0] || reise, metaS); reiseOeffnen(reise.id, true); toast('Reise wie in der Sicherung abgeschlossen'); return; }
+            $('mergeInfo').textContent = 'Zuletzt geprüft: Ihr seid schon auf demselben Stand.'; toast('Nichts zu ergänzen – gleicher Stand.'); return;
+          }
           var frage = 'Zusammenführen: ' + st.neu + ' neue, ' + st.akt + ' aktualisierte und ' + st.entfernt + ' gelöschte Einträge übernehmen?' +
             (st.doppelt ? '\n\nHinweis: ' + st.doppelt + ' neue Einträge haben dieselben Angaben wie vorhandene (mögliche Doppelte).' : '');
+          if (schliessen) frage += '\n\nDie Reise ist in der Sicherung abgeschlossen und wird danach auch hier abgeschlossen.';
           if (!confirm(frage)) return;
           ausgaben = m.liste;
           einst.geloescht = m.tomb;
+
           if (neu) {
             sauberKategorien(neu.kategorien).forEach(function (k) { if (einst.kategorien.indexOf(k) < 0) einst.kategorien.push(k); });
             (Array.isArray(neu.pauschal) ? neu.pauschal : []).forEach(function (k) {
@@ -4129,6 +4142,7 @@ html[data-thema="dunkel"] .ak-karte { color: #CFE6E4; }
             if (!einst.budget) einst.budget = sauberBudget(neu.budget);
           }
           nachImport();
+          if (schliessen) { abschlussUebernehmen(reisen.filter(function (r) { return r.id === reise.id; })[0] || reise, metaS); reiseOeffnen(reise.id, true); }
           $('mergeInfo').textContent = 'Zuletzt zusammengeführt: ' + st.neu + ' neu, ' + st.akt + ' aktualisiert, ' + st.entfernt + ' entfernt' +
             (st.doppelt ? ', ' + st.doppelt + ' mögliche Doppelte' : '') + '.';
           toast('Zusammengeführt: ' + st.neu + ' neu, ' + st.akt + ' aktualisiert');
@@ -5263,7 +5277,7 @@ html[data-thema="dunkel"] .ak-karte { color: #CFE6E4; }
     if (art === 'restweg') {
       var t = prompt('Wie viel ' + b.symbol + ' ausbuchen? (Rest: ' + zahl(b.rest) + ' ' + b.symbol + ')', String(b.rest).replace('.', ','));
       if (t === null) return; var w = parseFloat(String(t).replace(',', '.')); if (!(w > 0) || w > b.rest + 0.001) { toast('Bitte einen Betrag bis ' + zahl(b.rest) + ' ' + b.symbol + ' eingeben.'); return; }
-      ausgaben.push({ id: neueId(), datum: heute() > (reise.ende || heute()) ? reise.ende : heute(), betrag: Math.round(w * 100) / 100, kategorie: WECHSELVERLUST_KAT, zahlung: 'Bar', waehrung: code, beschreibung: 'Restbargeld ausgebucht (nicht tauschbar)', geaendert: Date.now() });
+      ausgaben.push({ id: neueId(), datum: heute() > (reise.ende || heute()) ? reise.ende : heute(), betrag: Math.round(w * 100) / 100, kategorie: WECHSELVERLUST_KAT, zahlung: 'Bar', waehrung: code, beschreibung: 'Restbargeld ausgebucht (nicht tauschbar)', restweg: true, geaendert: Date.now() });
       kategorienAbgleichen(); speichern(); zeichnen(); toast('Rest ausgebucht'); abschlussRendern(); checkZeigen(); return;
     }
     $('neuKopfBtn').click();
@@ -5418,7 +5432,7 @@ html[data-thema="dunkel"] .ak-karte { color: #CFE6E4; }
     }
     if (verlaufSvg.indexOf('<svg') >= 0) folie('Verlauf der Ausgaben', '<div class="p-verlauf">' + verlaufSvg + '</div><div class="pt-reihe klein">' + kachel('Ausgegeben', e0(st.euro), '') + bk + '</div>', 'kumuliert in Euro, verteilte Kosten auf ihre Tage');
     // 4 Pro Tag als Säulen
-    var proTag = {}, pv = proTagVerteilt(ohne, euroVon);
+    var proTag = {}, pv = proTagVerteilt(ohne.filter(function (a) { return !istTagNeutral(a); }), euroVon);
     Object.keys(pv).forEach(function (d) { if (!reise.start || (d >= reise.start && (!reise.ende || d <= reise.ende))) proTag[d] = pv[d]; });
     var tage = Object.keys(proTag).sort();
     if (tage.length) {
@@ -7876,11 +7890,20 @@ html[data-thema="dunkel"] .ak-karte { color: #CFE6E4; }
     if (erg.fehler) t = erg.fehler;
     else if (erg.neu) t = 'Reise „' + erg.neu + '“ angelegt.';
     else if (erg.gleich) t = '„' + erg.gleich + '“ ist schon auf demselben Stand.';
+    else if (erg.geschlossen && !erg.merged) t = '„' + erg.geschlossen + '“ wurde wie in der Sicherung abgeschlossen.';
     else if (erg.merged) t = '„' + erg.merged + '“ zusammengeführt: ' + erg.st.neu + ' neu, ' + erg.st.akt + ' aktualisiert, ' + erg.st.entfernt + ' entfernt' +
-      (erg.st.doppelt ? ', ' + erg.st.doppelt + ' mögliche Doppelte' : '') + '.';
+      (erg.st.doppelt ? ', ' + erg.st.doppelt + ' mögliche Doppelte' : '') + '.' + (erg.geschlossen ? ' Die Reise ist jetzt auch hier abgeschlossen.' : '');
     else t = 'Fertig.';
     $(ziel).textContent = t;
     toast(t);
+  }
+  // Abschluss aus der Sicherung übernehmen: ist die Reise dort abgeschlossen, hier aber noch offen, wird sie auch hier abgeschlossen
+  function abschlussUebernehmen(vorhanden, meta) {
+    var g = false;
+    if (meta.verrechnet && !vorhanden.verrechnet) { vorhanden.verrechnet = true; g = true; }
+    if (meta.status === 'abgeschlossen' && vorhanden.status !== 'abgeschlossen') { vorhanden.status = 'abgeschlossen'; vorhanden.abgeschlossenAm = meta.abgeschlossenAm || Date.now(); g = 'zu'; }
+    if (g) indexSpeichern();
+    return g;
   }
   function reiseImportieren(paket) {
     var meta = reiseSauber(paket.reise);
@@ -7895,23 +7918,33 @@ html[data-thema="dunkel"] .ak-karte { color: #CFE6E4; }
       return { neu: meta.name };
     }
     if (vorhanden.geloescht) return { fehler: 'Die Reise „' + vorhanden.name + '“ liegt im Papierkorb. Stelle sie dort zuerst wieder her.' };
-    if (vorhanden.status === 'abgeschlossen') return { fehler: 'Die Reise „' + vorhanden.name + '“ ist abgeschlossen. Öffne sie zuerst wieder.' };
     var d = datenLaden(meta.id);
     var m = mergeInDaten(d.ausgaben, d.einst.geloescht, liste, eNeu.geloescht);
-    var st = m.st;
-    if (!st.neu && !st.akt && !st.entfernt) return { gleich: vorhanden.name };
+    var st = m.st, wirdZu = meta.status === 'abgeschlossen' && vorhanden.status !== 'abgeschlossen';
+    if (vorhanden.status === 'abgeschlossen') {
+      if (!st.neu && !st.akt && !st.entfernt) return { gleich: vorhanden.name };
+      return { fehler: 'Die Reise „' + vorhanden.name + '“ ist abgeschlossen. Öffne sie zuerst wieder.' };
+    }
+    if (!st.neu && !st.akt && !st.entfernt) {
+      if (!wirdZu) { abschlussUebernehmen(vorhanden, meta); return { gleich: vorhanden.name }; }
+      if (!confirm('„' + vorhanden.name + '“ ist in der Sicherung abgeschlossen. Hier ebenfalls abschließen?')) return { abgebrochen: true };
+      abschlussUebernehmen(vorhanden, meta); return { geschlossen: vorhanden.name };
+    }
     if (!confirm('Zusammenführen mit „' + vorhanden.name + '“: ' + st.neu + ' neue, ' + st.akt + ' aktualisierte und ' + st.entfernt + ' gelöschte Einträge übernehmen?' +
-      (st.doppelt ? '\n\nHinweis: ' + st.doppelt + ' neue Einträge haben dieselben Angaben wie vorhandene (mögliche Doppelte).' : ''))) return { abgebrochen: true };
+      (st.doppelt ? '\n\nHinweis: ' + st.doppelt + ' neue Einträge haben dieselben Angaben wie vorhandene (mögliche Doppelte).' : '') +
+      (wirdZu ? '\n\nDie Reise ist in der Sicherung abgeschlossen und wird danach auch hier abgeschlossen.' : ''))) return { abgebrochen: true };
     d.ausgaben = m.liste; d.einst.geloescht = m.tomb; einstellungenMergen(d.einst, eNeu);
     datenSpeichernFuer(meta.id, d);
-    return { merged: vorhanden.name, st: st };
+    var zu = abschlussUebernehmen(vorhanden, meta) === 'zu';
+    return { merged: vorhanden.name, st: st, geschlossen: zu ? vorhanden.name : '' };
   }
   function alleImportieren(paket) {
     var texte = [];
     (Array.isArray(paket.reisen) ? paket.reisen : []).forEach(function (p) {
       var erg = reiseImportieren({ reise: p.reise, ausgaben: p.ausgaben, einstellungen: p.einstellungen });
       if (erg.neu) texte.push('„' + erg.neu + '“ angelegt');
-      else if (erg.merged) texte.push('„' + erg.merged + '“: ' + erg.st.neu + ' neu, ' + erg.st.akt + ' aktualisiert');
+      else if (erg.merged) texte.push('„' + erg.merged + '“: ' + erg.st.neu + ' neu, ' + erg.st.akt + ' aktualisiert' + (erg.geschlossen ? ', abgeschlossen' : ''));
+      else if (erg.geschlossen) texte.push('„' + erg.geschlossen + '“ abgeschlossen');
       else if (erg.gleich) texte.push('„' + erg.gleich + '“ unverändert');
       else if (erg.fehler) texte.push(erg.fehler);
     });
