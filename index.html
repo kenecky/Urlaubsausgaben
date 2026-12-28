@@ -1222,6 +1222,14 @@ html[data-thema="dunkel"] .ort-gps { color: #CFE6E4; }
 #gpTempo { flex: none; width: 52px; height: 38px; margin: 0; padding: 0; font-size: 14px; font-weight: 700; }
 .route-jetzt { display: flex; align-items: center; justify-content: center; }
 .route-jetzt span { display: block; margin: 2px; flex: none; box-sizing: border-box; width: 24px; height: 24px; border-radius: 50%; background: #F5A524; border: 3px solid #fff; box-shadow: 0 0 0 8px rgba(245,165,36,.3), 0 3px 8px rgba(0,0,0,.35); }
+.startbar { background: var(--abh-bg); border-radius: 16px; padding: 12px 14px 14px; margin-bottom: 16px; }
+.startbar .ab-titel { margin-top: 0; }
+.startbar.pflicht { box-shadow: 0 0 0 3px var(--mango); }
+.sb-zeile { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 10px; align-items: end; margin-top: 8px; }
+.sb-zeile label { margin-top: 0; }
+.sb-stand { font-size: 13px; color: var(--grau); margin: 10px 2px 0; }
+.sb-stand.offen { color: #C2410C; font-weight: 700; }
+#sbSpeichern { width: 100%; margin-top: 10px; }
 .umb-box { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--linie, rgba(0,0,0,.08)); }
 .umb-box h3 { margin: 0 0 4px; }
 .umb-box #umbBtn { width: 100%; margin-top: 8px; }
@@ -1734,6 +1742,15 @@ html[data-thema="dunkel"] .ak-karte { color: #CFE6E4; }
     <p class="hinweis">Kosten für mehrere Tage (z. B. Unterkunft oder Flüge für die ganze Reise) verteilst du im Formular mit „Über mehrere Tage verteilen“ und Von/Bis. Neue Kategorien kannst du auch im Formular ganz unten über „＋ Neue Kategorie“ anlegen.</p>
     </div>
     <div class="rk-seite" data-seite="budget" hidden>
+    <div class="startbar" id="startBar">
+      <h3 class="ab-titel">Bargeld zu Reisebeginn</h3>
+      <p class="hinweis">Bargeld, das ihr schon von zu Hause mitnehmt – nicht neu abgehoben. Es zählt zum Bargeldbestand, aber nicht als Ausgabe. Kein Bargeld dabei? Einfach 0 eintragen.</p>
+      <div id="sbZeilen"></div>
+      <label for="sbVon">Wessen Geld ist es?</label>
+      <select id="sbVon"><option value="ING">Gemeinsam (ING)</option><option value="KK Tobi">Tobi</option><option value="KK Sabine">Sabine</option></select>
+      <p class="sb-stand" id="sbStand"></p>
+      <button type="button" id="sbSpeichern">Startbestand speichern</button>
+    </div>
     <div id="budgetInfo"></div>
     <div class="budget-verlauf">
     <h3 class="ab-titel">Verlauf</h3>
@@ -2000,6 +2017,12 @@ html[data-thema="dunkel"] .ak-karte { color: #CFE6E4; }
     e.pauschal = Array.isArray(d.pauschal) ? d.pauschal.filter(function (k) { return typeof k === 'string'; }) : [];
     e.geloescht = sauberGeloescht(d.geloescht);
     e.letzterOrt = typeof d.letzterOrt === 'string' ? d.letzterOrt.slice(0, 40) : '';
+    e.startBar = null;
+    if (d.startBar && typeof d.startBar === 'object' && d.startBar.gesetzt > 0) {
+      var sb = { gesetzt: d.startBar.gesetzt, von: ['ING', 'KK Tobi', 'KK Sabine'].indexOf(d.startBar.von) >= 0 ? d.startBar.von : 'ING', posten: {} };
+      Object.keys(d.startBar.posten || {}).forEach(function (c) { var x = d.startBar.posten[c]; if (/^[A-Z]{3}$/.test(c) && x && x.betrag >= 0 && isFinite(x.betrag)) sb.posten[c] = { betrag: +x.betrag, euro: x.euro > 0 && isFinite(x.euro) ? +x.euro : 0 }; });
+      e.startBar = sb;
+    }
     e.verkehr = {};
     if (d.verkehr && typeof d.verkehr === 'object') Object.keys(d.verkehr).forEach(function (k) { var v = d.verkehr[k]; if (k.length < 80 && v && VERKEHR_ARTEN[v.a] !== undefined && isFinite(v.t)) e.verkehr[k] = { a: v.a, t: +v.t }; });
     e.refKurse = {};
@@ -2192,8 +2215,28 @@ html[data-thema="dunkel"] .ak-karte { color: #CFE6E4; }
   }
   function berechneFifo() {
     var r = fifoBerechnen(ausgaben);
+    if (startBarAbgleichen()) r = fifoBerechnen(ausgaben);
     fifoEuro = r.euro; fifoUeberhang = r.ueberhang;
     wechselverlusteAbgleichen();
+  }
+  // Bargeld-Startbestand: je Währung ein Bargeld-Eintrag am ersten Reisetag (wie eine Abhebung, nur ohne Karte)
+  function startBarEuro(code, x) { return code === 'EUR' ? x.betrag : (x.euro > 0 ? x.euro : 0); }
+  function startBarAbgleichen() {
+    if (!reise) return false;
+    var sb = einst.startBar, geaendert = false, jetzt = Date.now(), tag = reise.start || (ausgaben.map(function (a) { return a.datum; }).sort()[0]) || heute();
+    var soll = {};
+    if (sb) Object.keys(sb.posten).forEach(function (c) { var x = sb.posten[c]; if (x.betrag > 0) soll['start-' + c] = { c: c, x: x }; });
+    for (var i = ausgaben.length - 1; i >= 0; i--) { var a = ausgaben[i]; if (a.startbestand && !soll[a.id]) { ausgaben.splice(i, 1); einst.geloescht = einst.geloescht || {}; einst.geloescht[a.id] = jetzt; geaendert = true; } }
+    Object.keys(soll).forEach(function (id) {
+      var c = soll[id].c, x = soll[id].x, a = ausgaben.filter(function (q) { return q.id === id; })[0], eur = startBarEuro(c, x);
+      if (!a) { a = { id: id, startbestand: true, kategorie: ABHEBUNG, beschreibung: 'Bargeld-Startbestand' }; ausgaben.unshift(a); if (einst.geloescht) delete einst.geloescht[id]; geaendert = true; }
+      var w = { datum: tag, betrag: x.betrag, waehrung: c, zahlung: sb.von, abgebucht: eur > 0 ? Math.round(eur * 100) / 100 : 0, geprueft: eur > 0 || c === 'EUR' };
+      if (eur > 0) w.kurs = x.betrag / eur;
+      Object.keys(w).forEach(function (k) { if (a[k] !== w[k]) { a[k] = w[k]; geaendert = true; } });
+      if (!(eur > 0) && a.kurs) { delete a.kurs; geaendert = true; }
+      if (geaendert) a.geaendert = a.geaendert && a.geaendert > jetzt - 1000 ? a.geaendert : jetzt;
+    });
+    return geaendert;
   }
   // Zu jedem Rücktausch gehört eine Ausgabe „Wechselverlust“: Wert des Bargelds (Kurs der Abhebungen) minus erhaltene Euro.
   // Sie wird hier immer passend gehalten (anlegen, anpassen, entfernen).
@@ -2990,7 +3033,7 @@ html[data-thema="dunkel"] .ak-karte { color: #CFE6E4; }
   function eintragHtml(a) {
     var zeile1 = istPauschal(a) ? esc(datumAnzeige(a.datum).slice(0, 6) + ' – ' + datumAnzeige(a.bis)) + ' · ' + verteilTage(a) + ' Tage' : esc(datumAnzeige(a.datum));
     var status = istGeprueft(a) ? '' : '<span class="e-status"><span class="offen-tag">Kurs offen</span></span>';
-    var teile2 = [esc(istRueck(a) ? 'Rücktausch' : istAbh(a) ? 'Bargeld' : a.kategorie), ortVon(a) ? esc(ortVon(a)) : ''].filter(Boolean);
+    var teile2 = [esc(a.startbestand ? 'Startbestand' : istRueck(a) ? 'Rücktausch' : istAbh(a) ? 'Bargeld' : a.kategorie), ortVon(a) ? esc(ortVon(a)) : ''].filter(Boolean);
     if (!a.geo) zeile1 = '<svg class="kein-gps" viewBox="0 0 24 24" role="img" aria-label="ohne Standort"><title>Noch kein Standort</title><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0C18.5 15.4 12 21 12 21z"/><circle cx="12" cy="10" r="2.2"/><path d="M4 4l16 16"/></svg>' + zeile1;
     if (a.foto) zeile1 += '<svg class="hat-foto" viewBox="0 0 24 24" role="img" aria-label="mit Foto"><path d="M4 8h3l1.5-2.5h7L17 8h3v11H4z"/><circle cx="12" cy="13.5" r="3.5"/></svg>';
     var meta = '<span class="m-zeile">' + zeile1 + '</span><span class="m-zeile">' + (teile2.length ? teile2.join(' · ') : '–') + '</span><span class="m-zeile m-zahl">' + (a.zahlung ? esc(a.zahlung) : '–') + '</span>';
@@ -3132,6 +3175,7 @@ html[data-thema="dunkel"] .ak-karte { color: #CFE6E4; }
     var id = btn.closest('.eintrag').getAttribute('data-id');
     var a = ausgaben.filter(function (x) { return x.id === id; })[0];
     if (!a) return;
+    if (a.startbestand) { reiseBlattAuf('budget'); toast('Den Startbestand änderst du hier unter „Bargeld zu Reisebeginn“.'); return; }
     // Der Wechselverlust wird aus dem Rücktausch berechnet: stattdessen den Rücktausch öffnen bzw. löschen
     if (a.verlustVon) {
       var rk = ausgaben.filter(function (x) { return x.id === a.verlustVon; })[0];
@@ -4041,6 +4085,7 @@ html[data-thema="dunkel"] .ak-karte { color: #CFE6E4; }
     if (a.erhalten > 0 && isFinite(a.erhalten)) e.erhalten = a.erhalten;
     if (typeof a.verlustVon === 'string' && a.verlustVon) e.verlustVon = a.verlustVon.slice(0, 80);
     if (a.restweg === true) e.restweg = true;
+    if (a.startbestand === true) e.startbestand = true;
     if (geoSauber(a.geo)) e.geo = geoSauber(a.geo);
     if (typeof a.bis === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(a.bis) && a.bis > a.datum) e.bis = a.bis;
     if (gueltigerAnker(a.anker)) e.anker = a.anker.slice();
@@ -4087,6 +4132,7 @@ html[data-thema="dunkel"] .ak-karte { color: #CFE6E4; }
     neu.kategorien.forEach(function (k) { if (ziel.kategorien.indexOf(k) < 0) ziel.kategorien.push(k); });
     neu.pauschal.forEach(function (k) { if (ziel.pauschal.indexOf(k) < 0) ziel.pauschal.push(k); });
     if (!ziel.budget) ziel.budget = neu.budget;
+    if (neu.startBar && (!ziel.startBar || neu.startBar.gesetzt > ziel.startBar.gesetzt)) ziel.startBar = neu.startBar;
     if (!ziel.startkurs) ziel.startkurs = neu.startkurs;
     Object.keys(neu.kurse).forEach(function (c) { if (!ziel.kurse[c]) ziel.kurse[c] = neu.kurse[c]; });
     Object.keys(neu.verkehr || {}).forEach(function (k) { ziel.verkehr = ziel.verkehr || {}; if (!ziel.verkehr[k] || neu.verkehr[k].t > ziel.verkehr[k].t) ziel.verkehr[k] = neu.verkehr[k]; });
@@ -4574,7 +4620,58 @@ html[data-thema="dunkel"] .ak-karte { color: #CFE6E4; }
     Array.prototype.forEach.call(seiten, function (d, i) { d.hidden = vorher[i]; });
     k.style.height = Math.round(window.innerHeight * 0.9) + 'px'; // alle Reiter gleich hoch, freier Platz bleibt leer
   }
-  function reiseBlattAuf(tab) { if (!reise) return; if (!gesperrt()) reiseFelderFuellen(); rkHoeheSetzen(); rkTab(typeof tab === 'string' ? tab : rkAktiv); document.body.classList.add('reise-offen'); }
+  // ---------- Bargeld zu Reisebeginn ----------
+  function startBarCodes() {
+    var c = ['EUR']; (reise && reise.laender || []).forEach(function (l) { if (l.waehrung && c.indexOf(l.waehrung) < 0) c.push(l.waehrung); });
+    return c;
+  }
+  function startBarFuellen() {
+    if (!reise) return;
+    var sb = einst.startBar, codes = startBarCodes(), zu = gesperrt();
+    $('sbZeilen').innerHTML = codes.map(function (c) {
+      var x = sb && sb.posten[c], sym = waehrungSymbol(c), eur = c === 'EUR';
+      var vor = !eur && onlineKurse && onlineKurse.raten && onlineKurse.raten[c] ? '≈ ' : '';
+      return '<div class="sb-zeile"><div><label for="sb-' + c + '">Bargeld in ' + esc(sym) + (eur ? ' (Euro)' : ' (' + esc(c) + ')') + '</label><input type="number" id="sb-' + c + '" data-sb="' + c + '" inputmode="decimal" step="0.01" min="0" placeholder="0" value="' + (x && x.betrag > 0 ? x.betrag : (x ? '0' : '')) + '"' + (zu ? ' disabled' : '') + '></div>' +
+        (eur ? '<div></div>' : '<div><label for="sbe-' + c + '">Wert in € ' + vor + '</label><input type="number" id="sbe-' + c + '" data-sbe="' + c + '" inputmode="decimal" step="0.01" min="0" placeholder="z. B. 50" value="' + (x && x.euro > 0 ? x.euro : '') + '"' + (zu ? ' disabled' : '') + '></div>') + '</div>';
+    }).join('');
+    $('sbVon').value = sb ? sb.von : 'ING'; $('sbVon').disabled = zu; $('sbSpeichern').hidden = zu;
+    var st = $('sbStand');
+    if (sb) {
+      var teile = codes.filter(function (c) { return sb.posten[c] && sb.posten[c].betrag > 0; }).map(function (c) { return zahl(sb.posten[c].betrag) + ' ' + waehrungSymbol(c); });
+      st.className = 'sb-stand'; st.textContent = 'Festgelegt: ' + (teile.length ? teile.join(' + ') : 'kein Bargeld') + ' · zuletzt geändert ' + zeitStempel(sb.gesetzt);
+    } else { st.className = 'sb-stand offen'; st.textContent = 'Noch nicht festgelegt – bitte eintragen (0, wenn ihr kein Bargeld dabeihabt).'; }
+    $('startBar').classList.toggle('pflicht', !sb && !zu);
+  }
+  // Fremdwährung: Wert in € aus dem Online-Kurs vorschlagen
+  $('sbZeilen').addEventListener('input', function (e) {
+    var c = e.target.getAttribute('data-sb'); if (!c || c === 'EUR') return;
+    var ef = $('sbe-' + c), b = parseFloat(e.target.value), r = onlineKurse && onlineKurse.raten && onlineKurse.raten[c];
+    if (ef && !ef.dataset.hand && b > 0 && r > 0) ef.value = (Math.round(b / r * 100) / 100).toFixed(2);
+  });
+  $('sbZeilen').addEventListener('change', function (e) { if (e.target.getAttribute('data-sbe')) e.target.dataset.hand = '1'; });
+  $('sbSpeichern').addEventListener('click', function () {
+    if (!reise || gesperrt()) return;
+    var posten = {}, fehler = '';
+    startBarCodes().forEach(function (c) {
+      var b = parseFloat(($('sb-' + c) || {}).value) || 0, eu = c === 'EUR' ? b : (parseFloat(($('sbe-' + c) || {}).value) || 0);
+      if (b < 0) fehler = 'Bitte keinen negativen Betrag eintragen.';
+      if (c !== 'EUR' && b > 0 && !(eu > 0)) fehler = 'Bitte für ' + c + ' auch den Wert in € eintragen.';
+      posten[c] = { betrag: Math.round(b * 100) / 100, euro: c === 'EUR' ? 0 : Math.round(eu * 100) / 100 };
+    });
+    if (fehler) { toast(fehler); return; }
+    einst.startBar = { gesetzt: Date.now(), von: $('sbVon').value, posten: posten };
+    speichern(); zeichnen(); startBarFuellen(); toast('Bargeld-Startbestand gespeichert');
+  });
+  // Pflicht zu Reisebeginn: solange nicht festgelegt, beim Öffnen der Reise direkt hinführen
+  function startBarPflicht() {
+    if (!reise || gesperrt() || einst.startBar) return;
+    setTimeout(function () {
+      if (!reise || einst.startBar || document.body.classList.contains('reise-offen')) return;
+      reiseBlattAuf('budget'); toast('Bitte zuerst das Bargeld zu Reisebeginn festlegen');
+      setTimeout(function () { var f = document.querySelector('#sbZeilen input'); if (f) f.focus({ preventScroll: true }); }, 350);
+    }, 600);
+  }
+  function reiseBlattAuf(tab) { if (!reise) return; if (!gesperrt()) reiseFelderFuellen(); startBarFuellen(); rkHoeheSetzen(); rkTab(typeof tab === 'string' ? tab : rkAktiv); document.body.classList.add('reise-offen'); }
   function reiseBlattZu() { document.body.classList.remove('reise-offen'); }
   $('reiseBtn').addEventListener('click', function () { reiseBlattAuf(); });
   $('rkZu').addEventListener('click', reiseBlattZu);
@@ -7709,6 +7806,7 @@ html[data-thema="dunkel"] .ak-karte { color: #CFE6E4; }
     zeichnen();
     if (!ohneHistory) { try { history.replaceState({ reise: id }, ''); } catch (e) {} } // Zurück-Taste führt nicht zur Startseite
     window.scrollTo(0, 0);
+    startBarPflicht();
   }
 
   // Diese Reise: Name und Zeitraum ändern, Reise löschen
@@ -7721,7 +7819,7 @@ html[data-thema="dunkel"] .ak-karte { color: #CFE6E4; }
     if (reise.laender.length === 1) { reise.laender[0].von = von; reise.laender[0].bis = bis; }
     indexSpeichern();
     $('kopfTitel').textContent = reise.name;
-    zeichnen();
+    speichern(); zeichnen();
     reiseBlattZu();
     toast('Reise gespeichert');
   });
