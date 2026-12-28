@@ -3011,12 +3011,14 @@ html[data-thema="dunkel"] .ak-karte { color: #CFE6E4; }
     var ohne = ausgaben.filter(function (a) { return !istAbh(a); });
     var schnitt = schnittProTag().euro; // durch alle Reisetage, gleiche Zahl wie in Übersicht → Pro Tag
     var bg = bargeldProWaehrung(), barTxt, barSub = '';
-    if (!bg.length) barTxt = '0 ' + lokal.symbol;
-    else if (bg.length === 1) { barTxt = Math.round(bg[0].rest).toLocaleString('de-DE') + ' ' + bg[0].symbol; if (bg[0].symbol !== '€') barSub = '≈ ' + euroFmt(bg[0].restEuro || 0); }
+    if (!bg.length) barTxt = '0,00 ' + lokal.symbol;
+    else if (bg.length === 1) { barTxt = zahl(bg[0].rest) + ' ' + bg[0].symbol; if (bg[0].symbol !== '€') barSub = '≈ ' + euroFmt(bg[0].restEuro || 0); }
     else barTxt = euroFmt(bg.reduce(function (x, b) { return x + b.restEuro; }, 0));
     var barSub2 = bargeldPrognose(bg);
     function zelle(l, w, sub, sub2) { var bar = l === 'Bargeld'; return '<div class="t-zelle' + (bar ? ' t-bar" role="button" tabindex="0" aria-label="Bargeld per Foto zählen' : '') + '"><div class="t-label">' + l + (bar ? ' <svg class="t-cam" viewBox="0 0 24 24"><path d="M4 8h3l1.5-2.5h7L17 8h3v11H4z"/><circle cx="12" cy="13.5" r="3.5"/></svg>' : '') + '</div><div class="t-wert">' + esc(w) + '</div>' + (sub ? '<div class="t-sub">' + esc(sub) + '</div>' : '') + (sub2 ? '<div class="t-sub t-prog">' + esc(sub2) + '</div>' : '') + '</div>'; }
     box.innerHTML = zelle('Reisetag', tagTxt) + zelle('Pro Tag', euroFmt(schnitt).replace(',00 €', ' €')) + zelle('Bargeld', barTxt, barSub, barSub2);
+    // lange Beträge (z. B. 13.422,50 ₱) passend verkleinern statt abschneiden
+    Array.prototype.forEach.call(box.querySelectorAll('.t-wert'), function (w) { w.style.fontSize = ''; if (!w.clientWidth) return; var fs = parseFloat(getComputedStyle(w).fontSize), n = 0; while (w.scrollWidth > w.clientWidth + 1 && n++ < 8) { fs -= 1; w.style.fontSize = fs + 'px'; } });
     var fort = document.getElementById('reiseFort');
     if (fort) {
       if (s && e && e >= s) {
